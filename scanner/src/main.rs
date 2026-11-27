@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Leon Namowitz
+// SPDX-License-Identifier: MIT
 
 //! `c2pa-scan` — reads C2PA Content Credentials from a single local file and
 //! prints one JSON object to stdout.
@@ -9,7 +9,7 @@
 //! that only *reference* a remote manifest are reported as `"remote"`.
 //!
 //! Usage:
-//!   c2pa-scan <path> [--format <mime-or-extension>]
+//!   c2pa-scan <path> [--format <mime-or-extension>] [--manifest <file.c2pa>]
 //!   c2pa-scan --version
 //!   c2pa-scan --formats
 //!
@@ -46,7 +46,7 @@ fn report(state: &str, extra: Value) -> Value {
     out
 }
 
-fn scan(path: &str, format: &str) -> Value {
+fn scan(path: &str, format: &str, manifest: Option<&str>) -> Value {
     let context = match Context::new().with_settings(SETTINGS) {
         Ok(c) => c,
         Err(e) => return report("error", json!({ "message": format!("settings: {e}") })),
@@ -57,8 +57,19 @@ fn scan(path: &str, format: &str) -> Value {
         Err(e) => return report("error", json!({ "message": format!("open: {e}") })),
     };
 
-    // with_stream (not with_file) on purpose: no implicit sidecar lookups on disk.
-    match Reader::from_context(context).with_stream(format, BufReader::new(file)) {
+    let reader = Reader::from_context(context);
+    let result = match manifest {
+        // A detached manifest (e.g. a remote manifest the server downloaded on request),
+        // validated against this asset. Still no network access from this binary.
+        Some(m) => match std::fs::read(m) {
+            Ok(data) => reader.with_manifest_data_and_stream(&data, format, BufReader::new(file)),
+            Err(e) => return report("error", json!({ "message": format!("manifest: {e}") })),
+        },
+        // with_stream (not with_file) on purpose: no implicit sidecar lookups on disk.
+        None => reader.with_stream(format, BufReader::new(file)),
+    };
+
+    match result {
         Ok(reader) => {
             let state = match reader.validation_state() {
                 ValidationState::Trusted => "trusted",
@@ -95,20 +106,29 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some(p) if !p.starts_with("--") => {
-            let format = match args.get(1).map(String::as_str) {
-                Some("--format") => args.get(2).cloned().unwrap_or_default(),
-                _ => String::new(),
-            };
+            let mut format = String::new();
+            let mut manifest: Option<String> = None;
+            let mut rest = args[1..].iter();
+            while let Some(flag) = rest.next() {
+                match (flag.as_str(), rest.next()) {
+                    ("--format", Some(v)) => format = v.clone(),
+                    ("--manifest", Some(v)) => manifest = Some(v.clone()),
+                    _ => {
+                        eprintln!("usage: c2pa-scan <path> [--format <mime>] [--manifest <file.c2pa>]");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             let format = if format.is_empty() {
                 c2pa::format_from_path(p).unwrap_or_default()
             } else {
                 format
             };
-            println!("{}", scan(p, &format));
+            println!("{}", scan(p, &format, manifest.as_deref()));
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: c2pa-scan <path> [--format <mime>] | --version | --formats");
+            eprintln!("usage: c2pa-scan <path> [--format <mime>] [--manifest <file.c2pa>] | --version | --formats");
             ExitCode::from(2)
         }
     }

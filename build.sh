@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Leon Namowitz
+# SPDX-License-Identifier: MIT
 #
 # Builds everything inside Docker (no local Rust/Node needed) and packages the app:
 #   ./build.sh            -> bin/c2pa-scan-x86_64, js/, build/contentcredentials-<version>.tar.gz

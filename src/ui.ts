@@ -1,6 +1,6 @@
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 import type { State } from './api.ts'
@@ -101,7 +101,7 @@ export function stateInfo(state: State | undefined): StateInfo {
 			icon: CloudQuestion,
 			badge: t(APP_ID, 'CR remote'),
 			title: t(APP_ID, 'Remote Content Credentials'),
-			description: t(APP_ID, 'The file points to a manifest stored on another server. Remote manifests are never fetched, so it was not checked.'),
+			description: t(APP_ID, 'The file points to a manifest stored on another server. It is not downloaded automatically, so it has not been checked yet.'),
 		}
 	case 'none':
 		return {
@@ -167,6 +167,10 @@ const STYLE = `
 .cc-button:hover:not(:disabled) { background: var(--color-background-hover); }
 .cc-button:disabled { opacity: .6; cursor: progress; }
 .cc-loading { color: var(--color-text-maxcontrast); }
+.cc-section > .cc-sub { margin: 8px 0; color: var(--color-text-maxcontrast); }
+.cc-tab button.cc-button.cc-button--primary { background: var(--color-primary-element); color: var(--color-primary-element-text); border-color: var(--color-primary-element); }
+.cc-tab button.cc-button.cc-button--primary:hover:not(:disabled) { background: var(--color-primary-element-hover); }
+.cc-error { margin: 8px 0 0; color: var(--color-error-text, var(--color-error)); }
 `
 
 export function injectStyle(): void {

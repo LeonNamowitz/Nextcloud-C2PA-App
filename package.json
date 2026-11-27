@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Content Credentials (C2PA) for the Nextcloud Files app",
-  "license": "AGPL-3.0-or-later",
+  "license": "MIT",
+  "author": "Leon Namowitz",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

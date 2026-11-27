@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 namespace OCA\ContentCredentials\Service;
 
 use OCA\ContentCredentials\AppInfo\Application;
+use OCA\ContentCredentials\Exception\RemoteFetchException;
 use OCP\Files\File;
 use OCP\FilesMetadata\IFilesMetadataManager;
 use OCP\FilesMetadata\Model\IFilesMetadata;
@@ -22,6 +23,8 @@ use OCP\ICacheFactory;
  *  - nc:metadata-c2pa-summary  compact JSON summary (tooltip / quick facts)
  *
  * The full manifest store is not persisted; it is rebuilt on demand for the sidebar and cached.
+ * Remote manifests are only fetched on explicit user request (fetchRemote) and then reused
+ * for the same file content.
  */
 class CredentialService {
 	public const KEY_STATE = 'c2pa-state';
@@ -35,6 +38,7 @@ class CredentialService {
 	public function __construct(
 		private Scanner $scanner,
 		private IFilesMetadataManager $metadataManager,
+		private RemoteManifestService $remoteManifests,
 		ICacheFactory $cacheFactory,
 	) {
 		$this->cache = $cacheFactory->createDistributed(Application::APP_ID);
@@ -57,12 +61,78 @@ class CredentialService {
 	 * @return array<string, mixed> the full scanner report
 	 */
 	public function scanInto(File $file, IFilesMetadata $metadata): array {
-		$report = $this->scanner->scan($file);
+		$report = $this->scanCurrent($file);
+		$this->apply($file, $metadata, $report);
+		return $report;
+	}
+
+	/**
+	 * Offline scan, using a previously fetched remote manifest for this exact file content if there is one.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function scanCurrent(File $file): array {
+		$stored = $this->remoteManifests->load($file);
+		if ($stored === null) {
+			return $this->scanner->scan($file);
+		}
+		return $this->scanWithManifest($file, $stored['data'], $stored['url'], $stored['fetched']);
+	}
+
+	/** @return array<string, mixed> */
+	private function scanWithManifest(File $file, string $data, string $url, int $fetched): array {
+		$tmp = $this->remoteManifests->toTempFile($data);
+		try {
+			$report = $this->scanner->scan($file, $tmp);
+		} finally {
+			@unlink($tmp);
+		}
+		$report['remote_url'] = $url;
+		$report['remote_fetched'] = $fetched;
+		return $report;
+	}
+
+	/**
+	 * Download the remote manifest a file points to, validate it against the file and store the result.
+	 * Only ever called on explicit user request.
+	 *
+	 * @return array{state: string, summary: array<string, mixed>, report: array<string, mixed>|null}
+	 * @throws RemoteFetchException
+	 */
+	public function fetchRemote(File $file): array {
+		if (!$this->remoteManifests->isEnabled()) {
+			throw new RemoteFetchException('Fetching remote manifests is disabled by the administrator');
+		}
+		$offline = $this->scanner->scan($file);
+		$url = $offline['remote_url'] ?? null;
+		if (($offline['state'] ?? '') !== 'remote' || !is_string($url) || $url === '') {
+			throw new RemoteFetchException('This file does not reference a remote manifest');
+		}
+
+		$data = $this->remoteManifests->download($url);
+		$report = $this->scanWithManifest($file, $data, $url, time());
+		if (in_array($report['state'], ['error', 'too_large'], true)) {
+			throw new RemoteFetchException('The downloaded manifest could not be checked: ' . ($report['message'] ?? $report['state']));
+		}
+		$this->remoteManifests->store($file, $url, $data);
+
+		$metadata = $this->metadataManager->getMetadataForNode($file, true);
+		$this->apply($file, $metadata, $report);
+		$this->metadataManager->saveMetadata($metadata);
+
+		return [
+			'state' => $metadata->getString(self::KEY_STATE),
+			'summary' => json_decode($metadata->getString(self::KEY_SUMMARY), true) ?: [],
+			'report' => $report,
+		];
+	}
+
+	/** @param array<string, mixed> $report */
+	private function apply(File $file, IFilesMetadata $metadata, array $report): void {
 		$summary = self::summarize($report, $file->getEtag());
 		$metadata->setString(self::KEY_STATE, $summary['state']);
 		$metadata->setString(self::KEY_SUMMARY, json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 		$this->cacheReport($file, $report);
-		return $report;
 	}
 
 	public function clear(IFilesMetadata $metadata): void {
@@ -88,7 +158,7 @@ class CredentialService {
 		} else {
 			$report = $this->cachedReport($file);
 			if ($report === null) {
-				$report = $this->scanner->scan($file);
+				$report = $this->scanCurrent($file);
 				$this->cacheReport($file, $report);
 			}
 		}
@@ -144,6 +214,9 @@ class CredentialService {
 		}
 		if (isset($report['remote_url'])) {
 			$summary['remote'] = (string)$report['remote_url'];
+		}
+		if (!empty($report['remote_fetched'])) {
+			$summary['fetched'] = (int)$report['remote_fetched'];
 		}
 
 		$store = $report['manifest_store'] ?? null;

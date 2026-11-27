@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 namespace OCA\ContentCredentials\Controller;
 
 use OCA\ContentCredentials\AppInfo\Application;
+use OCA\ContentCredentials\Exception\RemoteFetchException;
 use OCA\ContentCredentials\Service\CredentialService;
 use OCA\ContentCredentials\Service\Scanner;
 use OCP\AppFramework\Http;
@@ -64,6 +65,28 @@ class ApiController extends OCSController {
 			return new DataResponse(['message' => 'File not found'], Http::STATUS_NOT_FOUND);
 		}
 		return new DataResponse($this->credentials->get($file, true));
+	}
+
+	/**
+	 * Download the remote manifest a file references and validate it against the file.
+	 * The server contacts the manifest's host, so this only runs on explicit user request.
+	 *
+	 * @param int $fileId File ID
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 10, period: 60)]
+	#[ApiRoute(verb: 'POST', url: '/api/v1/files/{fileId}/remote', requirements: ['fileId' => '\d+'])]
+	public function fetchRemote(int $fileId): DataResponse {
+		$file = $this->resolve($fileId);
+		if ($file === null) {
+			return new DataResponse(['message' => 'File not found'], Http::STATUS_NOT_FOUND);
+		}
+		try {
+			return new DataResponse($this->credentials->fetchRemote($file));
+		} catch (RemoteFetchException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
 	}
 
 	private function resolve(int $fileId): ?File {

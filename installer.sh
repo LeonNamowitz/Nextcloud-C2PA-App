@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Leon Namowitz
+# SPDX-License-Identifier: MIT
 #
 # Self-contained installer for the "Content Credentials" Nextcloud app.
 # Run it on the Docker host that runs Nextcloud:
@@ -102,7 +102,9 @@ if [ "$SCAN" -eq 1 ]; then
 	occ files:scan --all --generate-metadata
 fi
 
-say "done: $APP $VERSION is enabled. Open Files and look for the CR badges; existing files are checked when"
-say "you open their Credentials tab, or run this installer again with --scan to check everything now."
+say "done: $APP $VERSION is enabled (code changes are live within ~1 minute, PHP opcache)."
+if [ "$SCAN" -eq 0 ]; then
+	say "existing files are scanned in the background by cron over the next runs; use --scan to do it right now."
+fi
 exit 0
 __PAYLOAD_BELOW__

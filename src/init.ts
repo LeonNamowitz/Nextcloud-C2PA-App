@@ -1,6 +1,6 @@
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 import type { IFileAction, INode } from '@nextcloud/files'
@@ -37,6 +37,9 @@ function badgeTitle(node: INode): string {
 	}
 	if (summary?.ai) {
 		parts.push(t(APP_ID, 'Declares AI-generated content'))
+	}
+	if (summary?.fetched) {
+		parts.push(t(APP_ID, 'Checked with a fetched remote manifest'))
 	}
 	return parts.join('\n')
 }

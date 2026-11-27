@@ -1,13 +1,13 @@
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 import type { INode } from '@nextcloud/files'
-import type { Manifest, ManifestStore, Result, ValidationStatus } from './api.ts'
+import type { Manifest, ManifestStore, Mode, Result, ValidationStatus } from './api.ts'
 
 import { t } from '@nextcloud/l10n'
-import { APP_ID, fetchResult, nodeState } from './api.ts'
+import { APP_ID, errorMessage, fetchResult, nodeState, remoteFetchEnabled } from './api.ts'
 import { formatDate, h, icon, RobotIcon, stateInfo } from './ui.ts'
 
 export const TAG_NAME = `${APP_ID}-sidebar-tab`
@@ -176,6 +176,7 @@ class ContentCredentialsTab extends HTMLElement {
 	private _active = false
 	private loadedFor?: string
 	private loading = false
+	private lastResult?: Result
 
 	set node(node: INode | undefined) {
 		this._node = node
@@ -213,24 +214,30 @@ class ContentCredentialsTab extends HTMLElement {
 			return
 		}
 		if (this.loadedFor !== this.key(node)) {
-			void this.load(node, false)
+			void this.load(node, 'get')
 		}
 	}
 
-	private async load(node: INode, rescan: boolean): Promise<void> {
+	private async load(node: INode, mode: Mode): Promise<void> {
 		this.loading = true
 		this.loadedFor = this.key(node)
-		this.replaceChildren(h('div', { class: 'cc-tab' },
-			this.statusCard(rescan ? undefined : nodeState(node), rescan ? t(APP_ID, 'Scanning…') : t(APP_ID, 'Loading Content Credentials…')),
-		))
+		const progress = {
+			get: t(APP_ID, 'Loading Content Credentials…'),
+			rescan: t(APP_ID, 'Scanning…'),
+			remote: t(APP_ID, 'Downloading and verifying the remote manifest…'),
+		}[mode]
+		this.replaceChildren(h('div', { class: 'cc-tab' }, this.statusCard(mode === 'get' ? nodeState(node) : undefined, progress)))
 		try {
-			const result = await fetchResult(node, rescan)
+			const result = await fetchResult(node, mode)
+			this.lastResult = result
 			if (this._node?.fileid === node.fileid) {
 				this.render(node, result)
 			}
 		} catch (error) {
-			console.error('[contentcredentials] failed to load', error)
-			if (this._node?.fileid === node.fileid) {
+			console.error('[contentcredentials] request failed', error)
+			if (mode === 'remote' && this.lastResult && this._node?.fileid === node.fileid) {
+				this.render(node, this.lastResult, errorMessage(error) ?? t(APP_ID, 'Could not fetch the remote manifest.'))
+			} else if (this._node?.fileid === node.fileid) {
 				this.replaceChildren(h('div', { class: 'cc-tab' },
 					this.statusCard('error', t(APP_ID, 'Could not load the Content Credentials for this file.')),
 					this.footer(node, undefined),
@@ -262,7 +269,7 @@ class ContentCredentialsTab extends HTMLElement {
 			type: 'button',
 			onclick: () => {
 				(button as HTMLButtonElement).disabled = true
-				void this.load(node, true)
+				void this.load(node, 'rescan')
 			},
 		}, t(APP_ID, 'Scan again'))
 		return h('div', { class: 'cc-footer' },
@@ -271,13 +278,43 @@ class ContentCredentialsTab extends HTMLElement {
 		)
 	}
 
-	private render(node: INode, result: Result): void {
+	private remoteSection(node: INode, result: Result, url: string, error?: string): HTMLElement | null {
+		const fetched = result.summary?.fetched ?? result.report?.remote_fetched
+		const parts: (HTMLElement | null)[] = [dl([
+			[t(APP_ID, 'Location'), url],
+			[t(APP_ID, 'Fetched'), fetched ? formatDate(fetched) : undefined],
+		])]
+		if (result.state === 'remote') {
+			if (remoteFetchEnabled()) {
+				const button = h('button', {
+					class: 'cc-button cc-button--primary',
+					type: 'button',
+					onclick: () => {
+						(button as HTMLButtonElement).disabled = true
+						void this.load(node, 'remote')
+					},
+				}, t(APP_ID, 'Fetch remote manifest'))
+				parts.push(
+					h('p', { class: 'cc-sub' }, t(APP_ID, 'This downloads the manifest from {host} and checks it against the file. Your Nextcloud server will contact that host.', { host: hostOf(url) })),
+					button,
+				)
+			} else {
+				parts.push(h('p', { class: 'cc-sub' }, t(APP_ID, 'Fetching remote manifests is disabled by your administrator.')))
+			}
+		}
+		if (error) {
+			parts.push(h('p', { class: 'cc-error', role: 'alert' }, error))
+		}
+		return section(t(APP_ID, 'Remote manifest'), ...parts)
+	}
+
+	private render(node: INode, result: Result, error?: string): void {
 		const report = result.report
 		const store = report?.manifest_store
 		const children: (HTMLElement | null)[] = [this.statusCard(result.state)]
 
-		if (result.state === 'remote' && report?.remote_url) {
-			children.push(section(t(APP_ID, 'Remote manifest'), dl([[t(APP_ID, 'Location'), report.remote_url]])))
+		if (report?.remote_url) {
+			children.push(this.remoteSection(node, result, report.remote_url, error))
 		}
 		if (result.state === 'invalid' && report?.message && !store) {
 			children.push(section(t(APP_ID, 'Details'), h('p', {}, report.message)))
@@ -291,6 +328,14 @@ class ContentCredentialsTab extends HTMLElement {
 		}
 		children.push(this.footer(node, result))
 		this.replaceChildren(h('div', { class: 'cc-tab' }, children))
+	}
+}
+
+function hostOf(url: string): string {
+	try {
+		return new URL(url).host
+	} catch {
+		return url
 	}
 }
 

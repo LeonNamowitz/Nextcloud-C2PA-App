@@ -1,6 +1,6 @@
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 import type { INode } from '@nextcloud/files'
@@ -23,6 +23,8 @@ export interface Summary {
 	scanned: number
 	sdk?: string
 	remote?: string
+	/** unix time the remote manifest was fetched (on user request) */
+	fetched?: number
 	manifests?: number
 	issuer?: string
 	signer?: string
@@ -70,6 +72,7 @@ export interface Report {
 	sdk?: string
 	message?: string
 	remote_url?: string
+	remote_fetched?: number
 	embedded?: boolean
 	manifest_store?: ManifestStore
 }
@@ -107,15 +110,30 @@ export function nodeSummary(node: INode): Summary | undefined {
 	}
 }
 
-export async function fetchResult(node: INode, rescan = false): Promise<Result> {
-	const url = generateOcsUrl('apps/contentcredentials/api/v1/files/{fileId}' + (rescan ? '/scan' : ''), { fileId: node.fileid })
-	const response = rescan
-		? await axios.post(url, null, { headers: { 'OCS-APIRequest': 'true' } })
-		: await axios.get(url, { headers: { 'OCS-APIRequest': 'true' } })
+export function remoteFetchEnabled(): boolean {
+	return loadState<boolean>(APP_ID, 'remote_fetch', false)
+}
+
+export type Mode = 'get' | 'rescan' | 'remote'
+
+/** User-facing message of a failed OCS request, if the server sent one. */
+export function errorMessage(error: unknown): string | undefined {
+	const message = (error as { response?: { data?: { ocs?: { data?: { message?: unknown } } } } })?.response?.data?.ocs?.data?.message
+	return typeof message === 'string' ? message : undefined
+}
+
+export async function fetchResult(node: INode, mode: Mode = 'get'): Promise<Result> {
+	const suffix = { get: '', rescan: '/scan', remote: '/remote' }[mode]
+	const url = generateOcsUrl('apps/contentcredentials/api/v1/files/{fileId}' + suffix, { fileId: node.fileid })
+	const headers = { 'OCS-APIRequest': 'true' }
+	const response = mode === 'get'
+		? await axios.get(url, { headers })
+		: await axios.post(url, null, { headers })
 	const result = response.data.ocs.data as Result
 
 	// keep the file list badge in sync with what the sidebar just learned
-	if (nodeState(node) !== result.state || nodeSummary(node)?.etag !== result.summary.etag) {
+	const previous = nodeSummary(node)
+	if (nodeState(node) !== result.state || previous?.etag !== result.summary.etag || previous?.fetched !== result.summary.fetched) {
 		node.update({
 			[ATTR_STATE]: result.state,
 			[ATTR_SUMMARY]: JSON.stringify(result.summary),

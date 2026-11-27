@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 /**
- * SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Leon Namowitz
+ * SPDX-License-Identifier: MIT
  */
 
 namespace OCA\ContentCredentials\Service;
@@ -99,9 +99,10 @@ class Scanner {
 	 * The report always contains `state`, one of
 	 * trusted | valid | invalid | well_formed | none | remote | unsupported | error | too_large.
 	 *
+	 * @param string|null $manifestPath detached manifest (.c2pa) to validate against the file
 	 * @return array<string, mixed>
 	 */
-	public function scan(File $file): array {
+	public function scan(File $file, ?string $manifestPath = null): array {
 		if ($file->getSize() > $this->maxFileSize()) {
 			return ['state' => 'too_large'];
 		}
@@ -114,7 +115,12 @@ class Scanner {
 			}
 
 			$timeout = $this->appConfig->getValueInt(Application::APP_ID, 'timeout', 120);
-			$output = $this->run([$localPath, '--format', $file->getMimetype()], $timeout);
+			$args = [$localPath, '--format', $file->getMimetype()];
+			if ($manifestPath !== null) {
+				$args[] = '--manifest';
+				$args[] = $manifestPath;
+			}
+			$output = $this->run($args, $timeout);
 			$report = json_decode($output, true, 512, JSON_BIGINT_AS_STRING);
 			if (!is_array($report) || !is_string($report['state'] ?? null)) {
 				throw new RuntimeException('c2pa-scan returned no JSON report');
