@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>contentcredentials</id>
+	<name>Content Credentials</name>
+	<summary>Detect and inspect C2PA Content Credentials in PDFs, images, audio and video</summary>
+	<description><![CDATA[
+Checks files for embedded **C2PA Content Credentials** (the provenance manifests produced by Adobe, OpenAI, camera vendors and others) and shows the result right in the Files app:
+
+* a badge next to the file name (valid, invalid or remote manifest)
+* a **Content Credentials** sidebar tab with signer, signing time, creating app, AI-generation hints, edit history, ingredients and the raw manifest
+
+Supported formats include PDF, JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF, AVIF, JPEG XL, DNG, SVG, MP4/MOV, MP3, WAV, FLAC and Office/OpenDocument files.
+
+Verification is done fully offline with the official c2pa-rs SDK (bundled `c2pa-scan` binary). Remote manifests and OCSP are never fetched. No trust list is configured, so correctly signed credentials are reported as *valid* (cryptographically intact) rather than *trusted*.
+	]]></description>
+	<version>0.1.0</version>
+	<licence>agpl</licence>
+	<author>Content Credentials for Nextcloud contributors</author>
+	<namespace>ContentCredentials</namespace>
+	<category>files</category>
+	<category>security</category>
+	<dependencies>
+		<php min-version="8.2"/>
+		<nextcloud min-version="33" max-version="35"/>
+	</dependencies>
+	<repair-steps>
+		<install>
+			<step>OCA\ContentCredentials\Migration\InitMetadataKeys</step>
+		</install>
+		<post-migration>
+			<step>OCA\ContentCredentials\Migration\InitMetadataKeys</step>
+		</post-migration>
+	</repair-steps>
+</info>

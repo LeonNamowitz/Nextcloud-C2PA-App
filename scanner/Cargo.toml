@@ -1,0 +1,20 @@
+[package]
+name = "c2pa-scan"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+license = "AGPL-3.0-or-later"
+description = "Offline C2PA Content Credentials reader used by the Nextcloud contentcredentials app"
+publish = false
+
+[dependencies]
+# No default features: no OpenSSL, no HTTP stack, no remote manifest fetching compiled in.
+c2pa = { version = "=0.92.0", default-features = false, features = ["pdf", "rust_native_crypto"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,90 @@
+# Content Credentials for Nextcloud
+
+A Nextcloud app (Nextcloud 33–35) that checks files for embedded [C2PA](https://c2pa.org) **Content Credentials** and shows the result in the Files app:
+
+- **Badge** in the file row (`CR` valid, `CR invalid`, `CR remote`, plus an `AI` chip when the manifest declares generative-AI content). Clicking it opens the sidebar.
+- **Credentials sidebar tab**: status, signer and signing time, app or device used, actions (edit history), ingredients, validation messages, manifest history and the raw manifest JSON, with a **Scan again** button.
+
+Supported: PDF, JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF, AVIF, JPEG XL, DNG, SVG, MP4/MOV/M4V/AVI, MP3/M4A/WAV/FLAC, EPUB, DOCX/XLSX/PPTX and OpenDocument.
+
+## How it works
+
+```
+upload / write ──► Nextcloud file-metadata pipeline ──► MetadataListener
+                                                         │  ≤ live_max_size: scan now
+                                                         │  larger: background job (cron)
+                                                         ▼
+                                bin/c2pa-scan-<arch>  (Rust, c2pa-rs 0.92, static binary)
+                                                         ▼
+                 file metadata  c2pa-state / c2pa-summary ──► PROPFIND nc:metadata-c2pa-* ──► badge
+                 sidebar tab ──► OCS /apps/contentcredentials/api/v1/files/{id} ──► full manifest (cached)
+```
+
+- **Offline only.** `c2pa-scan` is compiled without any HTTP client and with `remote_manifest_fetch`/`ocsp_fetch` off. Files that only point to a remote manifest show **CR remote** and are not fetched.
+- **No trust list.** A correct signature is reported as *valid*, meaning cryptographically intact and showing who signed. It does not mean *trusted*.
+- **Can't be forged by users.** The metadata keys are registered with `EDIT_FORBIDDEN`, so users can't PROPPATCH a fake "valid" state onto a file.
+- Results are tied to the file's etag. Editing a file triggers a new scan.
+
+## Build
+
+Everything builds in Docker, so you don't need Rust or Node locally:
+
+```sh
+./build.sh                          # x86_64 scanner + frontend + installer + app archive in build/
+ARCHES="x86_64 aarch64" ./build.sh  # also ARM64 (slow, QEMU emulation)
+```
+
+## Install (Nextcloud in Docker, including AIO)
+
+`./build.sh` produces a single self-contained installer, `build/contentcredentials-<version>-install.sh`. It's a shell script with the app embedded. Copy it to the Docker host that runs Nextcloud and run it there:
+
+```sh
+scp build/contentcredentials-0.1.0-install.sh you@server:
+ssh you@server
+sudo sh contentcredentials-0.1.0-install.sh            # auto-detects nextcloud-aio-nextcloud
+sudo sh contentcredentials-0.1.0-install.sh --scan     # ...and checks all existing files now
+sudo sh contentcredentials-0.1.0-install.sh --container my-nextcloud   # non-AIO container name
+sudo sh contentcredentials-0.1.0-install.sh --uninstall
+```
+
+The installer copies the app into the container's `custom_apps` and checks that the scanner binary runs there. It then enables the app. Running a newer installer upgrades in place. `custom_apps` sits on the persistent volume, so the app survives AIO container updates. Afterwards the app shows up under **Apps → Your apps**, where you can enable or disable it. **Administration settings → Overview** shows a "Content Credentials scanner" check.
+
+Files that existed before installation are scanned the first time their Credentials tab is opened. Use `--scan` (or `occ files:scan --all --generate-metadata`) to scan everything at once.
+
+Manual install: unpack `build/contentcredentials-<version>.tar.gz` into the container's `/var/www/html/custom_apps`, `chown -R www-data:www-data` it, then `occ app:enable contentcredentials`.
+
+## Configuration (optional)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `live_max_size` | `26214400` (25 MiB) | Files up to this size are scanned during upload. Larger ones are scanned by the next cron run |
+| `max_file_size` | `1073741824` (1 GiB) | Larger files are not scanned (`too_large`) |
+| `timeout` | `120` | Seconds per scan |
+| `scanner_path` | bundled binary | Use a different `c2pa-scan` binary |
+
+```sh
+docker exec --user www-data nextcloud-aio-nextcloud php occ config:app:set contentcredentials live_max_size --value 52428800 --type integer
+```
+
+## API
+
+- `GET  /ocs/v2.php/apps/contentcredentials/api/v1/files/{fileId}`: state, summary and full report (scans if needed)
+- `POST /ocs/v2.php/apps/contentcredentials/api/v1/files/{fileId}/scan`: force a re-scan
+
+## Known limitations
+
+- PDF support in c2pa-rs is new. Some PDFs with valid credentials can be reported as "none" ([c2pa-rs#2849](https://github.com/contentauth/c2pa-rs/issues/2849)).
+- Thumbnails embedded in manifests are not shown.
+- Only the x86_64 binary is built by default.
+
+## Layout
+
+```
+appinfo/  lib/          PHP app (listener, scanner wrapper, OCS API, setup check, repair step)
+src/                    Files integration (TypeScript, bundled with esbuild into js/)
+scanner/                c2pa-scan, a small Rust CLI around the c2pa crate
+build.sh                Docker-based build + packaging
+installer.sh            template for the single-file installer (payload appended by build.sh)
+```
+
+License: AGPL-3.0-or-later.

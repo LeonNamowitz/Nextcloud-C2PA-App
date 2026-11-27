@@ -1,0 +1,7 @@
+/node_modules/
+/js/
+/bin/
+/build/
+/scanner/target/
+/vendor/
+.DS_Store

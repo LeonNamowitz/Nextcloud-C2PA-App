@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 Content Credentials for Nextcloud contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! `c2pa-scan` — reads C2PA Content Credentials from a single local file and
+//! prints one JSON object to stdout.
+//!
+//! Strictly offline: the binary is compiled without any HTTP stack, and remote
+//! manifest / OCSP fetching is additionally disabled in the SDK settings. Assets
+//! that only *reference* a remote manifest are reported as `"remote"`.
+//!
+//! Usage:
+//!   c2pa-scan <path> [--format <mime-or-extension>]
+//!   c2pa-scan --version
+//!   c2pa-scan --formats
+//!
+//! Exit code is 0 whenever a JSON report was written (including "none" and
+//! "invalid"); 2 on usage errors.
+
+use std::{fs::File, io::BufReader, process::ExitCode};
+
+use c2pa::{Context, Error, Reader, ValidationState};
+use serde_json::{json, Value};
+
+const SETTINGS: &str = r#"{
+    "verify": {
+        "remote_manifest_fetch": false,
+        "ocsp_fetch": false,
+        "ocsp_fetch_should_override": false
+    }
+}"#;
+
+fn sdk() -> String {
+    format!("{}/{}", c2pa::NAME, c2pa::VERSION)
+}
+
+fn report(state: &str, extra: Value) -> Value {
+    let mut out = json!({
+        "tool": env!("CARGO_PKG_NAME"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "sdk": sdk(),
+        "state": state,
+    });
+    if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {
+        o.extend(e);
+    }
+    out
+}
+
+fn scan(path: &str, format: &str) -> Value {
+    let context = match Context::new().with_settings(SETTINGS) {
+        Ok(c) => c,
+        Err(e) => return report("error", json!({ "message": format!("settings: {e}") })),
+    };
+
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(e) => return report("error", json!({ "message": format!("open: {e}") })),
+    };
+
+    // with_stream (not with_file) on purpose: no implicit sidecar lookups on disk.
+    match Reader::from_context(context).with_stream(format, BufReader::new(file)) {
+        Ok(reader) => {
+            let state = match reader.validation_state() {
+                ValidationState::Trusted => "trusted",
+                ValidationState::Valid => "valid",
+                ValidationState::Invalid => "invalid",
+                #[allow(unreachable_patterns)]
+                _ => "well_formed",
+            };
+            let store: Value = serde_json::from_str(&reader.json()).unwrap_or(Value::Null);
+            report(
+                state,
+                json!({ "embedded": reader.is_embedded(), "manifest_store": store }),
+            )
+        }
+        Err(Error::JumbfNotFound) | Err(Error::ProvenanceMissing) => report("none", json!({})),
+        Err(Error::RemoteManifestUrl(url)) | Err(Error::RemoteManifestFetch(url)) => {
+            report("remote", json!({ "remote_url": url }))
+        }
+        Err(Error::UnsupportedType) => report("unsupported", json!({})),
+        Err(e) => report("invalid", json!({ "message": e.to_string() })),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    match args.first().map(String::as_str) {
+        Some("--version") => {
+            println!("{}", json!({ "tool": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION"), "sdk": sdk() }));
+            return ExitCode::SUCCESS;
+        }
+        Some("--formats") => {
+            println!("{}", json!(Reader::supported_mime_types()));
+            return ExitCode::SUCCESS;
+        }
+        Some(p) if !p.starts_with("--") => {
+            let format = match args.get(1).map(String::as_str) {
+                Some("--format") => args.get(2).cloned().unwrap_or_default(),
+                _ => String::new(),
+            };
+            let format = if format.is_empty() {
+                c2pa::format_from_path(p).unwrap_or_default()
+            } else {
+                format
+            };
+            println!("{}", scan(p, &format));
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("usage: c2pa-scan <path> [--format <mime>] | --version | --formats");
+            ExitCode::from(2)
+        }
+    }
+}
