@@ -316,7 +316,8 @@ class ContentCredentialsTab extends HTMLElement {
 		if (report?.remote_url) {
 			children.push(this.remoteSection(node, result, report.remote_url, error))
 		}
-		if (result.state === 'invalid' && report?.message && !store) {
+		// not for 'error': its message is meant for the admin log and may contain server paths
+		if ((result.state === 'invalid' || result.state === 'unreadable') && report?.message && !store) {
 			children.push(section(t(APP_ID, 'Details'), h('p', {}, report.message)))
 		}
 		if (store) {

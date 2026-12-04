@@ -14,7 +14,7 @@ export const APP_ID = 'contentcredentials'
 export const ATTR_STATE = 'metadata-c2pa-state'
 export const ATTR_SUMMARY = 'metadata-c2pa-summary'
 
-export type State = 'trusted' | 'valid' | 'invalid' | 'well_formed' | 'none' | 'remote' | 'unsupported' | 'error' | 'too_large'
+export type State = 'trusted' | 'valid' | 'invalid' | 'well_formed' | 'none' | 'remote' | 'unsupported' | 'unreadable' | 'error' | 'too_large'
 
 export interface Summary {
 	v: number

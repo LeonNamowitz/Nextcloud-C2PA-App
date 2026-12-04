@@ -29,7 +29,13 @@ use OCP\ICacheFactory;
 class CredentialService {
 	public const KEY_STATE = 'c2pa-state';
 	public const KEY_SUMMARY = 'c2pa-summary';
-	private const SUMMARY_VERSION = 2;
+	/** Bumped when stored results must be redone: 3 = parse errors no longer reported as "invalid". */
+	public const SUMMARY_VERSION = 3;
+	/**
+	 * Results that describe a failed attempt rather than the file (scanner problem, content that
+	 * could not be read, e.g. caught mid-upload). Never treated as final: the next chance rescans.
+	 */
+	private const RETRY_STATES = ['error', 'unreadable'];
 	private const REPORT_CACHE_TTL = 86400;
 	private const REPORT_CACHE_MAX = 2 * 1024 * 1024;
 
@@ -52,7 +58,8 @@ class CredentialService {
 		$summary = json_decode($metadata->getString(self::KEY_SUMMARY), true);
 		return is_array($summary)
 			&& ($summary['v'] ?? null) === self::SUMMARY_VERSION
-			&& ($summary['etag'] ?? null) === $file->getEtag();
+			&& ($summary['etag'] ?? null) === $file->getEtag()
+			&& !in_array($metadata->getString(self::KEY_STATE), self::RETRY_STATES, true);
 	}
 
 	/**
@@ -187,7 +194,7 @@ class CredentialService {
 
 	/** @param array<string, mixed> $report */
 	private function cacheReport(File $file, array $report): void {
-		if (($report['state'] ?? '') === 'error') {
+		if (in_array($report['state'] ?? 'error', self::RETRY_STATES, true)) {
 			return;
 		}
 		$raw = json_encode($report, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);

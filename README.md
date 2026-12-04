@@ -42,12 +42,12 @@ ARCHES="x86_64 aarch64" ./build.sh  # also ARM64 (slow, QEMU emulation)
 `./build.sh` produces a single self-contained installer, `build/contentcredentials-<version>-install.sh`. It's a shell script with the app embedded. Copy it to the Docker host that runs Nextcloud and run it there:
 
 ```sh
-scp build/contentcredentials-0.2.0-install.sh you@server:
+scp build/contentcredentials-0.3.0-install.sh you@server:
 ssh you@server
-sudo sh contentcredentials-0.2.0-install.sh                            # auto-detects nextcloud-aio-nextcloud
-sudo sh contentcredentials-0.2.0-install.sh --scan                     # ...and scan all existing files right now
-sudo sh contentcredentials-0.2.0-install.sh --container my-nextcloud   # non-AIO container name
-sudo sh contentcredentials-0.2.0-install.sh --uninstall
+sudo sh contentcredentials-0.3.0-install.sh                            # auto-detects nextcloud-aio-nextcloud
+sudo sh contentcredentials-0.3.0-install.sh --scan                     # ...and scan all existing files right now
+sudo sh contentcredentials-0.3.0-install.sh --container my-nextcloud   # non-AIO container name
+sudo sh contentcredentials-0.3.0-install.sh --uninstall
 ```
 
 The installer copies the app into the container's `custom_apps` and checks that the scanner binary runs there. It then enables the app. Running a newer installer upgrades in place. PHP picks up the new code within about a minute, once the OPcache revalidates. `custom_apps` sits on the persistent volume, so the app survives AIO container updates. Afterwards the app shows up under **Apps → Your apps**, where you can enable or disable it. **Administration settings → Overview** shows a "Content Credentials scanner" check.
@@ -64,7 +64,7 @@ Manual install: unpack `build/contentcredentials-<version>.tar.gz` into the cont
 | `max_file_size` | `1073741824` (1 GiB) | Larger files are not scanned (`too_large`) |
 | `timeout` | `120` | Seconds per scan |
 | `scanner_path` | bundled binary | Use a different `c2pa-scan` binary |
-| `initial_scan_done` | set by the app | Set to `false` (type boolean) to re-run the scan of all existing files |
+| `initial_scan_done` | set by the app | Set to `false` (type boolean) to re-run the scan of all existing files. Upgrades that change how results are computed do this automatically |
 
 ```sh
 docker exec --user www-data nextcloud-aio-nextcloud php occ config:app:set contentcredentials remote_fetch --value no

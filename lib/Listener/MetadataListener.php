@@ -58,6 +58,8 @@ class MetadataListener implements IEventListener {
 			}
 
 			if ($event instanceof MetadataLiveEvent && $node->getSize() > $this->scanner->liveMaxSize()) {
+				// drop the result for the previous content, it would show until cron gets to this file
+				$this->credentials->clear($metadata);
 				$event->requestBackgroundJob();
 				return;
 			}

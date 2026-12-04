@@ -13,8 +13,8 @@
 //!   c2pa-scan --version
 //!   c2pa-scan --formats
 //!
-//! Exit code is 0 whenever a JSON report was written (including "none" and
-//! "invalid"); 2 on usage errors.
+//! Exit code is 0 whenever a JSON report was written (including "none",
+//! "unreadable" and "invalid"); 2 on usage errors.
 
 use std::{fs::File, io::BufReader, process::ExitCode};
 
@@ -89,6 +89,18 @@ fn scan(path: &str, format: &str, manifest: Option<&str>) -> Value {
             report("remote", json!({ "remote_url": url }))
         }
         Err(Error::UnsupportedType) => report("unsupported", json!({})),
+        // The asset itself could not be read or parsed (empty, truncated, still being written,
+        // or not actually in the declared format). Says nothing about Content Credentials, so
+        // it must not be reported as "invalid".
+        Err(
+            e @ (Error::InvalidAsset(_)
+            | Error::IoError(_)
+            | Error::PdfReadError
+            | Error::FileNotFound(_)
+            | Error::NotFound
+            | Error::InsufficientMemory),
+        ) => report("unreadable", json!({ "message": e.to_string() })),
+        // Everything else comes from parsing or validating a manifest that is present but broken.
         Err(e) => report("invalid", json!({ "message": e.to_string() })),
     }
 }

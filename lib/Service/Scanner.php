@@ -97,7 +97,7 @@ class Scanner {
 	 * Scan a file and return the decoded report of c2pa-scan.
 	 *
 	 * The report always contains `state`, one of
-	 * trusted | valid | invalid | well_formed | none | remote | unsupported | error | too_large.
+	 * trusted | valid | invalid | well_formed | none | remote | unsupported | unreadable | error | too_large.
 	 *
 	 * @param string|null $manifestPath detached manifest (.c2pa) to validate against the file
 	 * @return array<string, mixed>
@@ -108,10 +108,15 @@ class Scanner {
 		}
 
 		$localPath = null;
+		$isCopy = false;
 		try {
-			$localPath = $file->getStorage()->getLocalFile($file->getInternalPath());
-			if (!is_string($localPath) || !is_file($localPath)) {
-				throw new RuntimeException('File content is not available locally');
+			[$localPath, $isCopy] = $this->localCopy($file);
+			$expected = $file->getSize();
+			$before = $this->fingerprint($localPath);
+			if ($before['size'] !== $expected) {
+				// File cache and content disagree: the upload is still being written, or the file was
+				// changed outside Nextcloud. Whatever c2pa-scan would say about it is not about this version.
+				return ['state' => 'unreadable', 'message' => 'The file content (' . $before['size'] . ' bytes) does not match its expected size (' . $expected . ' bytes). It is probably still being written.'];
 			}
 
 			$timeout = $this->appConfig->getValueInt(Application::APP_ID, 'timeout', 120);
@@ -125,23 +130,69 @@ class Scanner {
 			if (!is_array($report) || !is_string($report['state'] ?? null)) {
 				throw new RuntimeException('c2pa-scan returned no JSON report');
 			}
+			if (!$isCopy && $this->fingerprint($localPath) !== $before) {
+				return ['state' => 'unreadable', 'message' => 'The file changed while it was being scanned.'];
+			}
 			return $report;
 		} catch (\Throwable $e) {
 			$this->logger->warning('Content Credentials scan failed for file ' . $file->getId() . ': ' . $e->getMessage(), ['exception' => $e]);
 			return ['state' => 'error', 'message' => $e->getMessage()];
 		} finally {
-			// Non-local storages (object store, external, encryption) hand out a temp copy: drop it now
-			// instead of at request end, a cron run can process many files.
-			if (is_string($localPath) && $this->isTempFile($localPath)) {
+			// drop our own copy right away, a cron run can process many files
+			if ($isCopy && is_string($localPath)) {
 				@unlink($localPath);
 			}
 		}
 	}
 
-	private function isTempFile(string $path): bool {
-		$tmp = realpath($this->tempManager->getTempBaseDir());
-		$real = realpath($path);
-		return $tmp !== false && $real !== false && str_starts_with($real, $tmp . DIRECTORY_SEPARATOR);
+	/**
+	 * Path the scanner can read: the real file on plain local storage, otherwise a private temp copy.
+	 *
+	 * Storage::getLocalFile() is not used for non-local storages (object store, external storage,
+	 * server-side encryption): it caches its temp copy per path for the whole request, so deleting
+	 * it after one scan breaks a second scan of the same file in that request (fetchRemote scans twice).
+	 *
+	 * @return array{0: string, 1: bool} path, and whether it is a temp copy owned by us
+	 */
+	private function localCopy(File $file): array {
+		$storage = $file->getStorage();
+		if ($storage->isLocal() && !$storage->instanceOfStorage('\OC\Files\Storage\Wrapper\Encryption')) {
+			$path = $storage->getLocalFile($file->getInternalPath());
+			if (is_string($path) && is_file($path)) {
+				return [$path, false];
+			}
+		}
+
+		$tmp = $this->tempManager->getTemporaryFile();
+		if ($tmp === false) {
+			throw new RuntimeException('Could not create a temporary file');
+		}
+		$in = $storage->fopen($file->getInternalPath(), 'r');
+		if (!is_resource($in)) {
+			@unlink($tmp);
+			throw new RuntimeException('File content is not readable');
+		}
+		$out = fopen($tmp, 'wb');
+		$copied = is_resource($out) ? stream_copy_to_stream($in, $out) : false;
+		fclose($in);
+		if (is_resource($out)) {
+			fclose($out);
+		}
+		if ($copied === false) {
+			@unlink($tmp);
+			throw new RuntimeException('Could not copy the file content for scanning');
+		}
+		return [$tmp, true];
+	}
+
+	/** @return array{size: int, mtime: int} */
+	private function fingerprint(string $path): array {
+		clearstatcache(true, $path);
+		$stat = @stat($path);
+		if ($stat === false) {
+			throw new RuntimeException('File content is not available locally');
+		}
+		return ['size' => (int)$stat['size'], 'mtime' => (int)$stat['mtime']];
 	}
 
 	/**

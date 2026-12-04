@@ -115,6 +115,8 @@ export function stateInfo(state: State | undefined): StateInfo {
 		return { tone: 'neutral', icon: ShieldOff, badge: '', title: t(APP_ID, 'File too large'), description: t(APP_ID, 'This file is larger than the configured scan limit.') }
 	case 'unsupported':
 		return { tone: 'neutral', icon: ShieldOff, badge: '', title: t(APP_ID, 'Format not supported'), description: t(APP_ID, 'The C2PA reader cannot read this variant of the file format.') }
+	case 'unreadable':
+		return { tone: 'warning', icon: ShieldSearch, badge: '', title: t(APP_ID, 'File could not be read'), description: t(APP_ID, 'The file could not be read in its format, so it was not checked for Content Credentials. It may be incomplete, damaged, or have the wrong file extension.') }
 	case 'error':
 		return { tone: 'warning', icon: ShieldAlert, badge: '', title: t(APP_ID, 'Scan failed'), description: t(APP_ID, 'The file could not be scanned. An administrator can find details in the Nextcloud log.') }
 	default:
