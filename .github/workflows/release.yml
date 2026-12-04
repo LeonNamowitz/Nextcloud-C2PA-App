@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Leon Namowitz
+# SPDX-License-Identifier: MIT
+#
+# Push a tag like v0.3.0 (matching <version> in appinfo/info.xml) to build the app and
+# publish the installer as a GitHub release. Servers can then fetch it directly:
+#   curl -fLO https://github.com/LeonNamowitz/Nextcloud-C2PA-App/releases/latest/download/contentcredentials-install.sh
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches appinfo version
+        run: |
+          version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match info.xml version $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: sh build.sh
+
+      - name: Stable file name for the "latest" download link
+        run: cp "build/contentcredentials-$VERSION-install.sh" build/contentcredentials-install.sh
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Content Credentials ${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            build/contentcredentials-${{ env.VERSION }}-install.sh
+            build/contentcredentials-${{ env.VERSION }}.tar.gz
+            build/contentcredentials-install.sh

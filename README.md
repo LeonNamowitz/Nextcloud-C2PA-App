@@ -39,7 +39,14 @@ ARCHES="x86_64 aarch64" ./build.sh  # also ARM64 (slow, QEMU emulation)
 
 ## Install (Nextcloud in Docker, including AIO)
 
-`./build.sh` produces a single self-contained installer, `build/contentcredentials-<version>-install.sh`. It's a shell script with the app embedded. Copy it to the Docker host that runs Nextcloud and run it there:
+The installer is a single self-contained shell script with the app embedded. Download the latest release on the Docker host that runs Nextcloud and run it there:
+
+```sh
+curl -fLO https://github.com/LeonNamowitz/Nextcloud-C2PA-App/releases/latest/download/contentcredentials-install.sh
+sudo sh contentcredentials-install.sh            # same options as below (--scan, --container NAME, --uninstall)
+```
+
+Or build it yourself: `./build.sh` produces `build/contentcredentials-<version>-install.sh`. Copy it to the Docker host and run it there:
 
 ```sh
 scp build/contentcredentials-0.3.0-install.sh you@server:
