@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 ROOT=$(pwd)
 ARCHES=${ARCHES:-x86_64}
 RUST_IMAGE=rust:1.99.0-alpine3.24
-NODE_IMAGE=node:22-alpine
+NODE_IMAGE=node:24-alpine
 VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -1)
 
 # Git Bash on Windows: keep /paths inside docker args untouched and hand docker a Windows path

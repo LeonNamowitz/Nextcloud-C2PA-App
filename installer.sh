@@ -92,9 +92,10 @@ say "checking the scanner inside the container"
 docker exec --user www-data "$CONTAINER" "$APPS_DIR/$APP/bin/c2pa-scan-$ARCH" --version || die "scanner binary does not run in $CONTAINER"
 
 say "enabling app"
-occ app:enable "$APP"
-# applies repair steps / version bumps when upgrading; a no-op otherwise
+# applies repair steps / version bumps when upgrading (before app:enable, which otherwise
+# complains that an upgrade is pending); a no-op on a fresh install
 occ upgrade --no-interaction >/dev/null 2>&1 || true
+occ app:enable "$APP"
 occ app:list --enabled | grep -q " $APP:" || die "app did not get enabled, see: docker exec --user www-data $CONTAINER php occ app:enable $APP"
 
 if [ "$SCAN" -eq 1 ]; then

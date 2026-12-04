@@ -120,7 +120,7 @@ class InitialScanJob extends TimedJob {
 				continue;
 			}
 			try {
-				$metadata = $this->metadataManager->getMetadataForNode($node, true);
+				$metadata = $this->credentials->metadataFor($node);
 				if (!$this->credentials->isUpToDate($node, $metadata)) {
 					$this->credentials->scanInto($node, $metadata);
 					$this->metadataManager->saveMetadata($metadata);

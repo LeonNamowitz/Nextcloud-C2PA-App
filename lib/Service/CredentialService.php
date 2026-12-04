@@ -50,6 +50,14 @@ class CredentialService {
 		$this->cache = $cacheFactory->createDistributed(Application::APP_ID);
 	}
 
+	/**
+	 * Metadata of a file, created empty if there is none yet.
+	 * (IFilesMetadataManager::getMetadataForNode() only exists in newer Nextcloud versions.)
+	 */
+	public function metadataFor(File $file): IFilesMetadata {
+		return $this->metadataManager->getMetadata($file->getId(), true);
+	}
+
 	/** True when the metadata already holds a result for the current file content. */
 	public function isUpToDate(File $file, IFilesMetadata $metadata): bool {
 		if (!$metadata->hasKey(self::KEY_STATE) || !$metadata->hasKey(self::KEY_SUMMARY)) {
@@ -123,7 +131,7 @@ class CredentialService {
 		}
 		$this->remoteManifests->store($file, $url, $data);
 
-		$metadata = $this->metadataManager->getMetadataForNode($file, true);
+		$metadata = $this->metadataFor($file);
 		$this->apply($file, $metadata, $report);
 		$this->metadataManager->saveMetadata($metadata);
 
@@ -157,7 +165,7 @@ class CredentialService {
 	 * @return array{state: string, summary: array<string, mixed>, report: array<string, mixed>|null}
 	 */
 	public function get(File $file, bool $force = false): array {
-		$metadata = $this->metadataManager->getMetadataForNode($file, true);
+		$metadata = $this->metadataFor($file);
 
 		if ($force || !$this->isUpToDate($file, $metadata)) {
 			$report = $this->scanInto($file, $metadata);
