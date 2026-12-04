@@ -37,6 +37,14 @@ Everything builds in Docker, so you don't need Rust or Node locally:
 ARCHES="x86_64 aarch64" ./build.sh  # also ARM64 (slow, QEMU emulation)
 ```
 
+Releasing a new version:
+
+```sh
+sh bump-version.sh 0.3.2            # sets the version in info.xml, package*.json, Cargo.*, README (or: make version v0.3.2)
+git commit -am "v0.3.2" && git push
+git tag v0.3.2 && git push origin v0.3.2   # GitHub Actions builds and publishes the release (or: make release)
+```
+
 ## Install (Nextcloud in Docker, including AIO)
 
 The installer is a single self-contained shell script with the app embedded. Download the latest release on the Docker host that runs Nextcloud and run it there:
@@ -49,12 +57,12 @@ sudo sh contentcredentials-install.sh            # same options as below (--scan
 Or build it yourself: `./build.sh` produces `build/contentcredentials-<version>-install.sh`. Copy it to the Docker host and run it there:
 
 ```sh
-scp build/contentcredentials-0.3.0-install.sh you@server:
+scp build/contentcredentials-0.3.1-install.sh you@server:
 ssh you@server
-sudo sh contentcredentials-0.3.0-install.sh                            # auto-detects nextcloud-aio-nextcloud
-sudo sh contentcredentials-0.3.0-install.sh --scan                     # ...and scan all existing files right now
-sudo sh contentcredentials-0.3.0-install.sh --container my-nextcloud   # non-AIO container name
-sudo sh contentcredentials-0.3.0-install.sh --uninstall
+sudo sh contentcredentials-0.3.1-install.sh                            # auto-detects nextcloud-aio-nextcloud
+sudo sh contentcredentials-0.3.1-install.sh --scan                     # ...and scan all existing files right now
+sudo sh contentcredentials-0.3.1-install.sh --container my-nextcloud   # non-AIO container name
+sudo sh contentcredentials-0.3.1-install.sh --uninstall
 ```
 
 The installer copies the app into the container's `custom_apps` and checks that the scanner binary runs there. It then enables the app. Running a newer installer upgrades in place. PHP picks up the new code within about a minute, once the OPcache revalidates. `custom_apps` sits on the persistent volume, so the app survives AIO container updates. Afterwards the app shows up under **Apps → Your apps**, where you can enable or disable it. **Administration settings → Overview** shows a "Content Credentials scanner" check.
@@ -97,6 +105,8 @@ appinfo/  lib/          PHP app (listener, scanner wrapper, remote manifests, in
 src/                    Files integration (TypeScript, bundled with esbuild into js/)
 scanner/                c2pa-scan, a small Rust CLI around the c2pa crate
 build.sh                Docker-based build + packaging
+bump-version.sh         sets the version in every file that records it (Makefile has shortcuts)
+.github/workflows/      release.yml: builds and publishes a GitHub release for each v* tag
 installer.sh            template for the single-file installer (payload appended by build.sh)
 ```
 
