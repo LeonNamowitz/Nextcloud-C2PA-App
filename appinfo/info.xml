@@ -20,7 +20,7 @@ Existing files are scanned in the background after installation; new uploads are
 
 Verification is done offline with the official c2pa-rs SDK (bundled `c2pa-scan` binary). Remote manifests are only downloaded when a user clicks *Fetch remote manifest* in the sidebar (admins can turn that off). No trust list is configured, so correctly signed credentials are reported as *valid* (cryptographically intact) rather than *trusted*.
 	]]></description>
-	<version>0.3.0</version>
+	<version>0.3.1</version>
 	<licence>MIT</licence>
 	<author>Leon Namowitz</author>
 	<namespace>ContentCredentials</namespace>
